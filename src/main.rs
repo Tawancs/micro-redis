@@ -2,6 +2,8 @@ mod cli;
 mod connection;
 mod server;
 mod db;
+mod frame;
+mod command;
 
 use clap::Parser;
 use tokio::net::TcpListener;
