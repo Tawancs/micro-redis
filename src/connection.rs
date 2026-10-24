@@ -7,6 +7,7 @@ use tokio::net::TcpStream;
 pub struct Connection {
     stream: TcpStream,
     buffer: BytesMut,
+    current_db: usize,
 }
 
 impl Connection {
@@ -14,6 +15,7 @@ impl Connection {
         Self {
             stream,
             buffer: BytesMut::with_capacity(4096),
+            current_db: 0,
         }
     }
 
