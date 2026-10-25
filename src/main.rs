@@ -1,13 +1,7 @@
-mod cli;
-mod connection;
-mod server;
-mod db;
-mod frame;
-mod command;
-
 use clap::Parser;
 use tokio::net::TcpListener;
-use cli::Args;
+
+use micro_redis::{cli::Args, db, server};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
