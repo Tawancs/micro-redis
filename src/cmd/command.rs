@@ -46,13 +46,13 @@ impl Command {
     }
 
     /// Execute the command.
-    pub async fn execute(self, db: &Db, current_db: &mut usize) -> Frame {
+    pub async fn execute(self, db: &Db, current_db: &mut usize, is_new_session: bool) -> Frame {
         match self {
             Command::Ping(cmd) => cmd.execute().await,
             Command::Get(cmd) => cmd.execute(db, *current_db).await,
             Command::Set(cmd) => cmd.execute(db, *current_db).await,
             Command::Exists(cmd) => cmd.execute(db, *current_db).await,
-            Command::Select(cmd) => cmd.execute(current_db).await,
+            Command::Select(cmd) => cmd.execute(current_db, is_new_session).await,
             Command::Unknown(cmd_name) => Frame::Error(format!("ERR unknown command '{}'", cmd_name)),
         }
     }

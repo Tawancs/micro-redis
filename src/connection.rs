@@ -7,10 +7,12 @@ use tokio::time::{timeout, Duration};
 
 use crate::db::Db;
 use crate::frame::{Frame, ParseError};
+use crate::cmd::command::Command;
 pub struct Connection {
     stream: TcpStream,
     buffer: BytesMut,
     current_db: usize,
+    is_new_session: bool,
 }
 
 impl Connection {
@@ -19,6 +21,7 @@ impl Connection {
             stream,
             buffer: BytesMut::with_capacity(4096),
             current_db: 0,
+            is_new_session: true,
         }
     }
 
@@ -27,7 +30,17 @@ impl Connection {
             // Parse a frame from the existing buffer
             match self.parse_frame() {
                 Ok(Some(frame)) => {    
-                    // TODO: Execute command
+                    let command = match Command::from_frame(frame) {
+                        Ok(cmd) => cmd,
+                        Err(e) => {
+                            eprintln!("Command parsing error: {:?}", e);
+                            return; // Drop the connection to prevent buffer corruption
+                        }
+                    };
+                    let _response = command.execute(&db, &mut self.current_db, self.is_new_session).await;
+                    self.is_new_session = false;
+                    // TODO: write connection response back to the client
+
                 }
                 Ok(None) => {
                     let read_future = self.stream.read_buf(&mut self.buffer);
