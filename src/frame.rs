@@ -2,7 +2,7 @@ use bytes::Bytes;
 use std::io::Cursor;
 
 /// A parsed RESP data structure.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Frame {
     Simple(String),
     Error(String),
@@ -12,7 +12,7 @@ pub enum Frame {
     Array(Vec<Frame>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ParseError {
     Incomplete, //Not enough to complete a full frame.
     Malformed(String), //Invalid RESP data (e.g., missing CRLF, invalid UTF-8, etc.)
@@ -29,6 +29,33 @@ impl Frame {
             array@ b'*' => Self::parse_array(src, array),
             _ => Err(ParseError::Malformed("Unknown RESP type byte".into())),
         }
+    }
+
+    /// Serializes the Frame back into RESP bytes to send back to the client.
+    pub fn serialize(&self) -> Vec<u8> {
+        match self {
+            Self::Simple(s) => format!("+{}\r\n", s).into_bytes(),
+            Self::Error(e) => format!("-{}\r\n", e).into_bytes(),
+            Self::Integer(i) => format!(":{}\r\n", i).into_bytes(),
+            Self::Null => b"$-1\r\n".to_vec(),
+            Self::Bulk(bytes) => Self::serialize_bulk(bytes),
+            Self::Array(frames) => Self::serialize_array(frames),
+        }
+    }
+
+    fn serialize_bulk(bytes: &Bytes) -> Vec<u8> {
+        let mut response = format!("${}\r\n", bytes.len()).into_bytes();
+        response.extend_from_slice(bytes);
+        response.extend_from_slice(b"\r\n");
+        response
+    }
+
+    fn serialize_array(frames: &[Frame]) -> Vec<u8> {
+        let mut response = format!("*{}\r\n", frames.len()).into_bytes();
+        for frame in frames {
+            response.extend(frame.serialize());
+        }
+        response
     }
 
     fn parse_simple(src: &mut Cursor<&[u8]>) -> Result<Frame, ParseError> {
