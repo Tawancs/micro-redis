@@ -17,13 +17,10 @@ impl Get {
     }
 
     pub async fn execute(self, db: &Db, current_db: usize) -> Frame {
-        // Lock only the specific logical database being queried
-        let namespace = db.namespaces[current_db].lock().unwrap();
-
-        match namespace.entries.get(&self.key) {
-            Some(RedisValue::String(bytes)) => Frame::Bulk(bytes.clone()),
-            Some(_) => Frame::Error("WRONGTYPE Operation against a key holding the wrong kind of value".to_string()),
-            None => Frame::Null,
+        match db.get(current_db, &self.key) {
+            Ok(Some(value)) => Frame::Bulk(value),
+            Ok(None) => Frame::Null,
+            Err(err_msg) => Frame::Error(err_msg),
         }
     }
 }

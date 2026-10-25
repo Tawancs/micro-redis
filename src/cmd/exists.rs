@@ -24,10 +24,9 @@ impl Exists {
     }
 
     pub async fn execute(self, db: &Db, current_db: usize) -> Frame {
-        let namespace = db.namespaces[current_db].lock().unwrap();
         let mut count = 0;
         for key in self.keys {
-            if namespace.entries.contains_key(&key) {
+            if db.exists(current_db, &key) {
                 count += 1;
             }
         }

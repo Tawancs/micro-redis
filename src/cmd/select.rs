@@ -3,6 +3,7 @@ use std::vec::IntoIter;
 
 use crate::frame::Frame;
 use crate::cmd::command::Command;
+use crate::db::Db;
 
 #[derive(Debug)]
 pub struct Select {
@@ -21,12 +22,12 @@ impl Select {
         Ok(Select { db_index })
     }
 
-    pub async fn execute(self, current_db: &mut usize, is_new_session: bool) -> Frame {
+    pub async fn execute(self, db: &Db, current_db: &mut usize, is_new_session: bool) -> Frame {
         if !is_new_session {
             return Frame::Error("ERR SELECT command is only allowed at the start of a session".to_string());
         }
 
-        if self.db_index > 15 {
+        if !db.is_valid_index(self.db_index) {
             return Frame::Error("ERR DB index is out of range".to_string());
         }
         *current_db = self.db_index;
