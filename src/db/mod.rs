@@ -1,4 +1,6 @@
 pub mod value;
+pub mod strings;
+pub mod keys;
 
 pub use value::RedisValue;
 
@@ -9,13 +11,13 @@ use tokio::sync::Notify;
 
 /// The global database state, shared across all Tokio tasks.
 pub struct Db {
-    pub namespaces: [Mutex<Namespace>; 16],
+    pub(crate) namespaces: [Mutex<Namespace>; 16],
 }
 
 /// A single logical database (0 through 15).
 pub struct Namespace {
-    pub entries: HashMap<Bytes, RedisValue>,
-    pub waiters: HashMap<Bytes, Vec<Arc<Notify>>>,
+    pub(crate) entries: HashMap<Bytes, RedisValue>,
+    pub(crate) waiters: HashMap<Bytes, Vec<Arc<Notify>>>,
 }
 
 impl Db {
@@ -28,5 +30,9 @@ impl Db {
         });
 
         Arc::new(Db { namespaces })
+    }
+
+    pub fn is_valid_index(&self, index: usize) -> bool {
+        index < self.namespaces.len()
     }
 }

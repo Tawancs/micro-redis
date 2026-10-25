@@ -2,15 +2,17 @@ use std::sync::Arc;
 use std::io::Cursor;
 use bytes::{BytesMut, Buf};
 use tokio::net::TcpStream;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::{timeout, Duration}; 
 
 use crate::db::Db;
 use crate::frame::{Frame, ParseError};
+use crate::cmd::command::Command;
 pub struct Connection {
     stream: TcpStream,
     buffer: BytesMut,
     current_db: usize,
+    is_new_session: bool,
 }
 
 impl Connection {
@@ -19,6 +21,7 @@ impl Connection {
             stream,
             buffer: BytesMut::with_capacity(4096),
             current_db: 0,
+            is_new_session: true,
         }
     }
 
@@ -27,27 +30,22 @@ impl Connection {
             // Parse a frame from the existing buffer
             match self.parse_frame() {
                 Ok(Some(frame)) => {    
-                    // TODO: Execute command
+                    let response = match Command::from_frame(frame) {
+                        Ok(cmd) => cmd.execute(&db, &mut self.current_db, self.is_new_session).await,
+                        Err(e) => Frame::Error(e),
+                    };
+            
+                    self.is_new_session = false;
+                    
+                    if let Err(e) = self.write_response(&response).await {
+                        eprintln!("Client disconnected or fail to write response: {:?}", e);
+                        return; // Drop the connection to prevent buffer corruption
+                    }
                 }
                 Ok(None) => {
-                    let read_future = self.stream.read_buf(&mut self.buffer);
-                    
-                    let bytes_read = match timeout(Duration::from_secs(300), read_future).await {
-                        Ok(Ok(n)) => n, // Network data arrived in time
-                        Ok(Err(e)) => {
-                            eprintln!("Socket read error: {:?}", e);
-                            return; 
-                        }
-                        Err(_) => {
-                            // Timeout elapsed
-                            println!("Connection timed out after 300s of inactivity. Disconnecting.");
-                            return; 
-                        }
-                    };
-
-                    if bytes_read == 0 {
-                        println!("Client disconnected cleanly.");
-                        return;
+                    // Wait for more data to arrive on the socket
+                    if !self.read_from_socket().await {
+                        return; // Drop the connection to prevent buffer corruption
                     }
                 }
                 Err(e) => {
@@ -56,6 +54,35 @@ impl Connection {
                 }
             }
         }
+    }
+
+    async fn read_from_socket(&mut self) -> bool {
+        let read_future = self.stream.read_buf(&mut self.buffer);
+
+        match timeout(Duration::from_secs(300), read_future).await {
+            Ok(Ok(0)) => {
+                println!("Client disconnected cleanly.");
+                false
+            }
+            Ok(Ok(_bytes_read)) => true, // Data read successfully
+            Ok(Err(e)) => {
+                eprintln!("Socket read error: {:?}", e);
+                false 
+            }
+            Err(_) => {
+                println!("Connection timed out after 300s of inactivity. Disconnecting.");
+                false // Timeout occurred
+            }
+        }
+    }
+
+    async fn write_response(&mut self, response: &Frame) -> std::io::Result<()> {
+        let response_bytes = response.serialize();
+
+        self.stream.write_all(&response_bytes).await?;
+        self.stream.flush().await?;
+
+        Ok(())
     }
 
     fn parse_frame(&mut self) -> Result<Option<Frame>, ParseError> {
