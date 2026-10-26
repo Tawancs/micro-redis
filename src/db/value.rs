@@ -31,12 +31,30 @@ impl RedisValue {
     }
 
     /// Pushes values to the front if it's a List, returns WRONGTYPE otherwise
-    pub fn lpush(&mut self, values: Vec<Bytes>) -> Result<usize, String> {
+    pub(crate) fn lpush(&mut self, values: Vec<Bytes>) -> Result<usize, String> {
         self.push_elements(values, |list, val| list.push_front(val))
     }
 
     /// Pushes values to the back if it's a List, returns WRONGTYPE otherwise
-    pub fn rpush(&mut self, values: Vec<Bytes>) -> Result<usize, String> {
+    pub(crate) fn rpush(&mut self, values: Vec<Bytes>) -> Result<usize, String> {
         self.push_elements(values, |list, val| list.push_back(val))
+    }
+
+    fn pop_element<F>(&mut self, pop_op: F) -> Result<Option<Bytes>, String>
+    where
+        F: FnOnce(&mut VecDeque<Bytes>) -> Option<Bytes>,
+    {
+        match self {
+            RedisValue::List(list) => Ok(pop_op(list)),
+            _ => Err(ERR_WRONGTYPE.to_string()),
+        }
+    }
+
+    pub(crate) fn lpop(&mut self) -> Result<Option<Bytes>, String> {
+        self.pop_element(|list| list.pop_front())
+    }
+
+    pub(crate) fn rpop(&mut self) -> Result<Option<Bytes>, String> {
+        self.pop_element(|list| list.pop_back())
     }
 }
