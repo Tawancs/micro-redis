@@ -1,7 +1,7 @@
 use bytes::Bytes;
-use micro_redis::cmd::command::Command;
-use micro_redis::db::{Db, RedisValue};
-use micro_redis::frame::Frame;
+use crate::cmd::command::Command;
+use crate::db::Db;
+use crate::frame::Frame;
 use std::io::Cursor;
 
 /// Helper: Formats arbitrary byte arguments into a valid RESP2 wire frame.
@@ -66,7 +66,6 @@ async fn assert_set_and_get_roundtrip(key: &[u8], val: &[u8]) {
 
 #[tokio::test]
 async fn test_full_256_byte_range_roundtrip() {
-    // Construct a byte array containing every single possible u8 value (0..=255)
     let all_256_bytes: Vec<u8> = (0u8..=255).collect();
     let key = b"all_bytes_key";
 
@@ -75,8 +74,6 @@ async fn test_full_256_byte_range_roundtrip() {
 
 #[tokio::test]
 async fn test_invalid_utf8_binary_payloads() {
-    // Sequences that are strictly INVALID in UTF-8 (e.g. lone continuation bytes, 0xFF, 0xC0, etc.)
-    // Ensures the engine does not perform lossy or failing String::from_utf8 conversions on data.
     let invalid_utf8_key = &[0xFF, 0xFE, 0x80, 0xBF];
     let invalid_utf8_val = &[0xED, 0xA0, 0x80, 0xFF, 0x00, 0x90, 0xA5];
 
@@ -89,7 +86,6 @@ async fn test_invalid_utf8_binary_payloads() {
 
 #[tokio::test]
 async fn test_embedded_null_bytes() {
-    // Tests that null bytes (0x00) do NOT cause C-style string truncation
     let key_with_null = b"user\x00id\x00123";
     let val_with_null = b"\x00\x00\x00leading_and_internal\x00data\x00\x00";
 
@@ -102,8 +98,6 @@ async fn test_embedded_null_bytes() {
 
 #[tokio::test]
 async fn test_crlf_inside_payload_and_key() {
-    // If the parser incorrectly searches for \r\n instead of respecting the $len header,
-    // embedded \r\n sequences will cause truncation or malformed errors.
     let key = b"header\r\nkey\r\n";
     let val = b"line1\r\nline2\r\nline3\r\n\r\nfinal";
 
@@ -116,8 +110,6 @@ async fn test_crlf_inside_payload_and_key() {
 
 #[tokio::test]
 async fn test_resp_control_characters_as_value() {
-    // Values containing RESP tokens (+OK, -ERR, $4\r\nPING, *3)
-    // Ensures stored data is treated as opaque bytes and not confused with protocol frames.
     let key = b"confusing_resp_tokens";
     let val = b"*2\r\n$3\r\nGET\r\n$3\r\nfoo\r\n+OK\r\n-ERR\r\n:12345\r\n$-1\r\n";
 
@@ -130,7 +122,7 @@ async fn test_resp_control_characters_as_value() {
 
 #[tokio::test]
 async fn test_multibyte_utf8_text() {
-    let key = "ข้อความภาษาไทย".as_bytes(); // Thai text
+    let key = "ข้อความภาษาไทย".as_bytes();
     let val = "こんにちは世界！ 🚀🔥 Antigravity Micro-Redis รองรับภาษาไทย 100%".as_bytes();
 
     assert_set_and_get_roundtrip(key, val).await;
@@ -162,7 +154,6 @@ async fn test_empty_key_roundtrip() {
 
 #[tokio::test]
 async fn test_large_byte_payload_roundtrip() {
-    // 64 KB of repeating patterned binary data
     let large_val: Vec<u8> = (0..65536).map(|i| (i % 256) as u8).collect();
     let key = b"large_payload_64k";
 
@@ -179,7 +170,6 @@ async fn test_overwrite_bytes_cleanly() {
     let mut current_db = 0;
     let key = b"overwrite_target";
 
-    // First store a longer payload
     let val1 = b"longer_initial_value_with_extra_padding_bytes";
     let set1 = encode_resp_command(&[b"SET", key, val1]);
     run_wire_command(&set1, &db, &mut current_db).await.unwrap();
@@ -188,7 +178,6 @@ async fn test_overwrite_bytes_cleanly() {
     let resp1 = run_wire_command(&get1, &db, &mut current_db).await.unwrap();
     assert_eq!(resp1, Frame::Bulk(Bytes::from_static(val1)));
 
-    // Now overwrite with a shorter payload: ensure no ghost bytes from previous value remain
     let val2 = b"short";
     let set2 = encode_resp_command(&[b"SET", key, val2]);
     run_wire_command(&set2, &db, &mut current_db).await.unwrap();
@@ -204,7 +193,6 @@ async fn test_overwrite_bytes_cleanly() {
 
 #[tokio::test]
 async fn test_key_a_with_integer_value_100() {
-    // Key "A", Value "100"
     let key = b"A";
     let val = b"100";
 
@@ -213,7 +201,6 @@ async fn test_key_a_with_integer_value_100() {
 
 #[tokio::test]
 async fn test_key_100_with_float_value_20_93() {
-    // Key "100" (numeric string), Value "20.93" (floating-point string)
     let key = b"100";
     let val = b"20.93";
 
@@ -222,10 +209,7 @@ async fn test_key_100_with_float_value_20_93() {
 
 #[tokio::test]
 async fn test_multiple_data_type_representations() {
-    // In Redis, integers, floats, booleans, and complex structures (JSON)
-    // are transmitted and stored as binary-safe bulk strings.
     let test_cases: Vec<(&[u8], &[u8])> = vec![
-        // (key, value)
         (b"key:int:positive", b"100"),
         (b"key:int:negative", b"-42"),
         (b"key:int:zero", b"0"),
@@ -238,22 +222,20 @@ async fn test_multiple_data_type_representations() {
         (b"key:bool:false", b"false"),
         (b"key:json:payload", b"{\"user_id\":100,\"balance\":20.93,\"is_active\":true,\"roles\":[\"admin\",\"editor\"]}"),
         (b"key:iso:timestamp", b"2026-10-26T01:02:52+07:00"),
-        (b"100", b"A"), // Inverted: numeric key, letter value
-        (b"3.14", b"2.718"), // Float key, float value
+        (b"100", b"A"),
+        (b"3.14", b"2.718"),
     ];
 
     let db = Db::new();
     let mut current_db = 0;
 
     for (k, v) in test_cases {
-        // SET
         let set_wire = encode_resp_command(&[b"SET", k, v]);
         let set_resp = run_wire_command(&set_wire, &db, &mut current_db)
             .await
             .expect("SET failed");
         assert_eq!(set_resp, Frame::Simple("OK".to_string()));
 
-        // GET
         let get_wire = encode_resp_command(&[b"GET", k]);
         let get_resp = run_wire_command(&get_wire, &db, &mut current_db)
             .await
@@ -267,5 +249,3 @@ async fn test_multiple_data_type_representations() {
         );
     }
 }
-
-

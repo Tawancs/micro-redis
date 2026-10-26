@@ -4,6 +4,9 @@ pub mod keys;
 pub mod lists;
 pub mod errors;
 
+#[cfg(test)]
+mod test;
+
 pub use value::RedisValue;
 
 
