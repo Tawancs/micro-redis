@@ -11,10 +11,16 @@ pub struct Ping {
 
 impl Ping {
     pub fn parse(iter: &mut IntoIter<Frame>) -> Result<Self, String> {
+        // doesn't require any arguments, but if there is one, it should be a single message
         let message = match iter.next() {
             Some(frame) => Some(Command::extract_bytes(frame)?),
             None => None,
         };
+
+        if message.is_some() && iter.next().is_some() {
+            return Err(Command::wrong_args("PING"));
+        }
+
         Ok(Ping { message })
     }
 

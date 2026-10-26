@@ -1,12 +1,18 @@
 pub mod value;
 pub mod strings;
 pub mod keys;
+pub mod lists;
+pub mod errors;
+
+#[cfg(test)]
+mod test;
 
 pub use value::RedisValue;
 
+
 use bytes::Bytes;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::Notify;
 
 /// The global database state, shared across all Tokio tasks.
@@ -32,7 +38,11 @@ impl Db {
         Arc::new(Db { namespaces })
     }
 
-    pub fn is_valid_index(&self, index: usize) -> bool {
+    pub(crate) fn lock_namespace(&self, index: usize) -> MutexGuard<'_, Namespace> {
+        self.namespaces[index].lock().unwrap()
+    }
+
+    pub(crate) fn is_valid_index(&self, index: usize) -> bool {
         index < self.namespaces.len()
     }
 }
