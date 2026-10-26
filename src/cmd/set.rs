@@ -17,7 +17,7 @@ impl Set {
         let value = Command::require_arg(iter, "SET", Command::extract_bytes)?;
 
         if iter.next().is_some() {
-            return Err("ERR syntax error".to_string());
+            return Err(Command::wrong_args("SET"));
         }
 
         Ok(Set { key, value })

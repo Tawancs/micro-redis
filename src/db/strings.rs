@@ -15,7 +15,7 @@ impl Db {
 
         match namespace.entries.get(key) {
             Some(RedisValue::String(val)) => Ok(Some(val.clone())),
-            Some(_) => Err("WRONGTYPE Operation against a key holding the wrong kind of value".to_string()),
+            Some(_) => Err(ERR_WRONGTYPE_OPERATION.to_string()),
             None => Ok(None),
         }
     }
