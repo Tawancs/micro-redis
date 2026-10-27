@@ -56,6 +56,7 @@ impl Db {
     {
         let mut namespace = self.lock_namespace(db_index);
         let mut actual_pushes = Vec::new();
+        let mut hand_off_count = 0;
 
         // Intercept values for waiting clients
         for val in values {
@@ -67,6 +68,7 @@ impl Db {
                     if let Some(tx) = waiter.lock().unwrap().take() {
                         if tx.send((key.clone(), val.clone())).is_ok() {
                             handed_off = true;
+                            hand_off_count += 1;
                             break;
                         }
                     }
@@ -84,9 +86,10 @@ impl Db {
         // Execute the provided database push closure if elements remain
         if !actual_pushes.is_empty() {
             let entry = self.get_or_create_list(&mut namespace, key);
-            push_op(entry, actual_pushes)
+            let final_len = push_op(entry, actual_pushes)?;
+            Ok(final_len + hand_off_count) 
         } else {
-            Ok(0)
+            Ok(hand_off_count)
         }
     }
 
