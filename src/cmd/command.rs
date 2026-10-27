@@ -1,9 +1,11 @@
 use bytes::Bytes;
 use std::vec::IntoIter;
+use tokio::time;
 
 use crate::frame::Frame;
 
-use crate::db::Db;
+use crate::db::{Db, BlockingAction};
+use crate::db::errors::{ERR_TIMEOUT_NEGATIVE, ERR_TIMEOUT_NOT_FLOAT};
 
 use crate::cmd::ping;
 use crate::cmd::get;
@@ -12,6 +14,8 @@ use crate::cmd::select;
 use crate::cmd::exists;
 use crate::cmd::lpush;
 use crate::cmd::rpush;
+use crate::cmd::blpop;
+use crate::cmd::brpop;
 
 pub enum Command {
     Ping(ping::Ping) ,
@@ -21,6 +25,8 @@ pub enum Command {
     Select(select::Select),
     LPush(lpush::LPush),
     RPush(rpush::RPush),
+    BlPop(blpop::BlPop),
+    BrPop(brpop::BrPop),
     Unknown(String),
 }
 
@@ -47,6 +53,8 @@ impl Command {
             "SELECT" => Ok(Command::Select(select::Select::parse(&mut iter)?)),
             "LPUSH" => Ok(Command::LPush(lpush::LPush::parse(&mut iter)?)),
             "RPUSH" => Ok(Command::RPush(rpush::RPush::parse(&mut iter)?)),
+            "BLPOP" => Ok(Command::BlPop(blpop::BlPop::parse(&mut iter)?)),
+            "BRPOP" => Ok(Command::BrPop(brpop::BrPop::parse(&mut iter)?)),
             _ => Ok(Command::Unknown(cmd_name)),
         }
     }
@@ -61,6 +69,8 @@ impl Command {
             Command::Select(cmd) => cmd.execute(db, current_db, is_new_session).await,
             Command::LPush(cmd) => cmd.execute(db, *current_db).await,
             Command::RPush(cmd) => cmd.execute(db, *current_db).await,
+            Command::BlPop(cmd) => cmd.execute(db, *current_db).await,
+            Command::BrPop(cmd) => cmd.execute(db, *current_db).await,
             Command::Unknown(cmd_name) => Frame::Error(format!("ERR unknown command '{}'", cmd_name)),
         }
     }
@@ -110,6 +120,10 @@ impl Command {
         format!("ERR Protocol error: {}", msg)
     }
 
+    fn exceed_max_args(cmd: &str, max: usize) -> String {
+        format!("ERR max {} arguments allowed for {}", max, cmd.to_uppercase())
+    }
+
     pub(crate) fn wrong_args(cmd: &str) -> String {
         format!("ERR wrong number of arguments for '{}' command", cmd.to_lowercase())
     }
@@ -117,4 +131,56 @@ impl Command {
     pub(crate) fn collect_remaining_args(iter: &mut IntoIter<Frame>) -> Result<Vec<Bytes>, String> {
         iter.map(Self::extract_bytes).collect()
     }
+    /// Extracts and validates keys and the timeout for BLPOP/BRPOP.
+    pub(crate) fn parse_blocking_pop_args(
+        mut args: Vec<Bytes>,
+        cmd_name: &str,
+    ) -> Result<(Vec<Bytes>, f64), String> {
+        // Command requires at least 1 key and 1 timeout argument
+        if args.len() < 2 {
+            return Err(Command::wrong_args(cmd_name));
+        }
+        
+        // Strict limit implementation: 5 keys + 1 timeout = 6 args max
+        if args.len() > 6 {
+            return Err(Command::exceed_max_args(cmd_name, 5));
+        }
+
+        let timeout_bytes = args.pop().unwrap();
+        let timeout_str = String::from_utf8_lossy(&timeout_bytes);
+        
+        let timeout: f64 = timeout_str
+            .parse()
+            .map_err(|_| ERR_TIMEOUT_NOT_FLOAT.to_string())?;
+
+        if timeout < 0.0 {
+            return Err(ERR_TIMEOUT_NEGATIVE.to_string());
+        }
+
+        Ok((args, timeout))
+    }
+
+    /// Executes the blocking action and formats the RESP reply
+    pub(crate) async fn execute_blocking_pop(action: BlockingAction, timeout: f64) -> Frame {
+        let result = match action {
+            BlockingAction::Immediate(key, val) => Some((key, val)),
+            BlockingAction::Wait(rx) => {
+                if timeout > 0.0 {
+                    let duration = time::Duration::from_secs_f64(timeout);
+                    time::timeout(duration, rx).await.ok().and_then(|r| r.ok())
+                } else {
+                    rx.await.ok()
+                }
+            }
+        };
+
+        match result {
+            Some((key, val)) => Frame::Array(vec![
+                Frame::Bulk(key),
+                Frame::Bulk(val),
+            ]),
+            None => Frame::NullArray, // Timeout hit without receiving data
+        }
+    }
+
 }
