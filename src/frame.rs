@@ -9,6 +9,7 @@ pub enum Frame {
     Integer(i64),
     Bulk(Bytes),
     Null,
+    NullArray,
     Array(Vec<Frame>),
 }
 
@@ -38,6 +39,7 @@ impl Frame {
             Self::Error(e) => format!("-{}\r\n", e).into_bytes(),
             Self::Integer(i) => format!(":{}\r\n", i).into_bytes(),
             Self::Null => b"$-1\r\n".to_vec(),
+            Self::NullArray => b"*-1\r\n".to_vec(),     // Null Array (Timeout response)
             Self::Bulk(bytes) => Self::serialize_bulk(bytes),
             Self::Array(frames) => Self::serialize_array(frames),
         }
