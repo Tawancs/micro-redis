@@ -32,7 +32,6 @@ pub enum Command {
 
 impl Command {
    /// Translates a parsed RESP Frame into an executable Command.
-   /// TODO: Add more commands (LPUSH, RPUSH, BLPOP, BRPOP).
     pub fn from_frame(frame: Frame) -> Result<Command, String> {
         let array = match frame {
             Frame::Array(arr) => arr,
@@ -100,6 +99,14 @@ impl Command {
         match frame {
             Frame::Bulk(bytes) => Ok(bytes),
             _ => Err(Command::protocol_error("expected bulk string")),
+        }
+    }
+
+    pub fn is_exempt_from_session_lock(&self) -> bool {
+        match self {
+            Command::Ping(_) => true,
+            Command::Unknown(name) => matches!(name.as_str(), "COMMAND" | "HELLO" | "CLIENT" | "INFO"),
+            _ => false,
         }
     }
 

@@ -31,12 +31,20 @@ impl Connection {
             match self.parse_frame() {
                 Ok(Some(frame)) => {    
                     let response = match Command::from_frame(frame) {
-                        Ok(cmd) => cmd.execute(&db, &mut self.current_db, self.is_new_session).await,
-                        Err(e) => Frame::Error(e),
+                        Ok(cmd) => {
+                            let is_exempt = cmd.is_exempt_from_session_lock();
+                            let resp = cmd.execute(&db, &mut self.current_db, self.is_new_session).await;
+                            if !is_exempt {
+                                self.is_new_session = false;
+                            }
+                            resp
+                        }
+                        Err(e) => {
+                            self.is_new_session = false;
+                            Frame::Error(e)
+                        }
                     };
-            
-                    self.is_new_session = false;
-                    
+                                
                     if let Err(e) = self.write_response(&response).await {
                         eprintln!("Client disconnected or fail to write response: {:?}", e);
                         return; // Drop the connection to prevent buffer corruption
